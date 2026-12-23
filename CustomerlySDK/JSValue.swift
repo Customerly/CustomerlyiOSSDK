@@ -28,4 +28,14 @@ enum JSValue {
         // Strip the surrounding `[` and `]` we added.
         return String(json.dropFirst().dropLast())
     }
+
+    /// Returns a JavaScript literal for `value` that can also be placed inside an inline `<script>`.
+    ///
+    /// The HTML parser reads the script before JavaScript does, so markup characters are escaped too.
+    static func inlineScriptLiteral(_ value: Any) -> String {
+        literal(value)
+            .replacingOccurrences(of: "<", with: "\\u003c")
+            .replacingOccurrences(of: ">", with: "\\u003e")
+            .replacingOccurrences(of: "&", with: "\\u0026")
+    }
 }

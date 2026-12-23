@@ -141,8 +141,11 @@ public class Customerly: NSObject {
         var settingsWithDevice = settings.dictionary
         settingsWithDevice["device"] = getDeviceInfo()
 
-        let settingsJson = try? JSONSerialization.data(withJSONObject: settingsWithDevice)
-        let settingsString = String(data: settingsJson ?? Data(), encoding: .utf8) ?? "{}"
+        guard JSONSerialization.isValidJSONObject(settingsWithDevice) else {
+            Customerly.log("Error - Settings contain values that can't be sent to the messenger. Use strings, numbers and booleans.")
+            return
+        }
+        let settingsString = JSValue.inlineScriptLiteral(settingsWithDevice)
 
         let html = """
         <!DOCTYPE html>

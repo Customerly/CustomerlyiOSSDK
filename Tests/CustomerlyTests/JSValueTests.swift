@@ -60,6 +60,27 @@ final class JSValueTests: XCTestCase {
         XCTAssertEqual(JSValue.literal(Data([0x00])), "null")
     }
 
+    func testInlineScriptLiteralEscapesMarkupAndRoundTrips() {
+        let input = "<!--<script> R&D </script>"
+        let literal = JSValue.inlineScriptLiteral(input)
+        XCTAssertNil(literal.rangeOfCharacter(from: CharacterSet(charactersIn: "<>&")))
+        XCTAssertEqual(decodeJSONString(literal), input)
+    }
+
+    func testInlineScriptLiteralEscapesNestedSettings() throws {
+        let settings = CustomerlySettings(
+            app_id: "app",
+            attributes: ["<key>": "a & b"],
+            company: Company(company_id: "1", name: "<!--<script>")
+        )
+        let literal = JSValue.inlineScriptLiteral(settings.dictionary)
+        XCTAssertNil(literal.rangeOfCharacter(from: CharacterSet(charactersIn: "<>&")))
+
+        let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(literal.utf8)) as? [String: Any])
+        XCTAssertEqual((parsed["company"] as? [String: Any])?["name"] as? String, "<!--<script>")
+        XCTAssertEqual(parsed["attributes"] as? [String: String], ["<key>": "a & b"])
+    }
+
     // MARK: - Helpers
 
     private func decodeJSONString(_ literal: String) -> String? {
