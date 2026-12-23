@@ -52,4 +52,9 @@ public struct UnreadMessage {
 
         return dict
     }
+
+    /// Reads a timestamp sent by the messenger. Values that don't fit an `Int64` become 0 instead of trapping.
+    static func timestamp(from value: Any?) -> Int64 {
+        (value as? TimeInterval).flatMap { Int64(exactly: $0.rounded(.towardZero)) } ?? 0
+    }
 }
