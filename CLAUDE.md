@@ -51,7 +51,7 @@ xcodebuild test -scheme Customerly \
 mv /tmp/proj.aside CustomerlySDK.xcodeproj
 ```
 
-CI (`.github/workflows/ci.yml`) runs the build, the tests, and SwiftLint on every push/PR.
+CI (`.github/workflows/ci.yml`) runs the build, the tests, and SwiftLint on every push/PR. Tests that drive a real WebView run on Mac Catalyst: add a new one to both the `-skip-testing` and `-only-testing` lists there.
 
 `SampleApp/` (`SampleAppApp.swift`) is the reference integration exercising every feature. To run it, open the project in Xcode and set a real `app_id`.
 

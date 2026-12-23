@@ -57,11 +57,30 @@ jobs:
           xcodebuild test \
             -scheme Customerly \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" \
+            -skip-testing:CustomerlyTests/MessengerPageTests \
+            -skip-testing:CustomerlyTests/MessengerSessionTests \
             -resultBundlePath TestResults.xcresult
           STATUS=$?
           set -e
           mv /tmp/CustomerlySDK.xcodeproj.aside CustomerlySDK.xcodeproj
           exit $STATUS
+
+  test-webview:
+    name: WebView tests (Mac Catalyst)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run tests
+        # WebKit takes over 10 minutes to start on a fresh CI simulator, and seconds on the Mac.
+        run: |
+          mv CustomerlySDK.xcodeproj /tmp/CustomerlySDK.xcodeproj.aside
+          xcodebuild test \
+            -scheme Customerly \
+            -destination "platform=macOS,variant=Mac Catalyst" \
+            -only-testing:CustomerlyTests/MessengerPageTests \
+            -only-testing:CustomerlyTests/MessengerSessionTests
 
   lint:
     name: SwiftLint
