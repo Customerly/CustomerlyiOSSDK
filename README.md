@@ -151,7 +151,7 @@ struct SampleAppApp: App {
 
 ## Identity verification
 
-Send an `email_hash` with every signed-in user, so that Customerly can check that the user's details come from you. The hash is an HMAC-SHA256 of the user's email, made with your workspace's identity verification secret.
+Send an `email_hash` with every signed-in user, so that nobody can sign in to the chat with someone else's email. The hash is an HMAC-SHA256 of the user's email, made with your workspace's identity verification secret. It proves the email only, not the other details you send.
 
 > **Important:** create the hash on your server, never in the app. Anything shipped in an app can be extracted, so the secret must not be in its code, its resources or its remote configuration.
 
@@ -180,8 +180,11 @@ Send an `email_hash` with every signed-in user, so that Customerly can check tha
    ```
 
 4. Call [`logout()`](#logout) when the user signs out.
+5. Once every website and app version in use sends the hash, ask our support team to turn identity verification on. Until then the hash is not enforced.
 
-With `Customerly.isLoggingEnabled = true`, the SDK logs a warning when a user is set without an `email_hash`.
+> **Warning:** once verification is on, users without a valid `email_hash` can no longer authenticate in the chat. That includes the users of older versions of your app that don't send it.
+
+With `Customerly.isLoggingEnabled = true`, the SDK logs a warning when the signed-in user has no `email_hash`.
 
 ## APIs
 
@@ -195,7 +198,7 @@ Initializes the Customerly SDK with the provided settings.
 Customerly.shared.load(settings: CustomerlySettings(app_id: "YOUR_APP_ID"), parent: self)
 ```
 
-Calling it again, or changing the settings of a `CustomerlyView`, switches to the user in the new settings only if that user differs from the one in the previous `load`. After a `logout()`, don't pass the settings of the signed-out user again: they sign that user back in.
+Calling it again, or changing the settings of a `CustomerlyView`, switches to the user in the new settings if it is another user. Settings with no user keep the current one signed in. After a `logout()`, don't pass the settings of the signed-out user again: they sign that user back in.
 
 #### setParent
 
@@ -219,9 +222,11 @@ Customerly.shared.update(settings: CustomerlySettings(
 ))
 ```
 
-`email_hash` proves that the user is who they say they are: see [Identity verification](#identity-verification).
+`email_hash` proves that the email belongs to the signed-in user. When the email changes, pass its new hash too: see [Identity verification](#identity-verification).
 
-Always pass the `user_id` or `email` of the signed-in user, also when you only change other settings. Settings with a different user, or with no user, end the session of the current one.
+The settings you omit keep their value, the user included: `update` without a `user_id` and an `email` does not sign the user out, only [`logout()`](#logout) does.
+
+A different `user_id`, or a different `email` without a `user_id`, is another user: the SDK ends the current session and starts a new one. Pass the same identifiers every time, and the `user_id` too when you change a user's email. If one user has only a `user_id` and the next one only an `email`, the SDK can't tell them apart: call `logout()` between them.
 
 #### requestNotificationPermissionIfNeeded
 

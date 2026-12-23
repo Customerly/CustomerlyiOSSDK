@@ -21,6 +21,8 @@ final class MessengerPageTests: XCTestCase {
         configuration.userContentController.add(sdk, name: "customerlyNative")
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: configuration)
         webView.navigationDelegate = navigation
+        webView.uiDelegate = sdk
+        webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         sdk.messengerNavigation = webView.loadHTMLString(Self.html, baseURL: MessengerPage.url)
         try await WebViewTesting.waitUntil("the page") { leads.contains("host") }
         navigation.policies = []
@@ -28,6 +30,7 @@ final class MessengerPageTests: XCTestCase {
 
     override func tearDown() async throws {
         sdk.removeAllCallbacks()
+        sdk.webView?.configuration.userContentController.removeScriptMessageHandler(forName: "customerlyNative")
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "customerlyNative")
         try await super.tearDown()
@@ -63,6 +66,29 @@ final class MessengerPageTests: XCTestCase {
         try await navigate("frame.contentWindow.postMessage('scheme', '*')")
         XCTAssertEqual(navigation.policies, [.cancel, .cancel])
         XCTAssertEqual(openedURLs, [])
+    }
+
+    func testWindowOpenOpensOnlyAllowedSchemes() async throws {
+        try await run("window.open('myapp://action', '_blank'); window.open('https://example.com/call', '_blank')")
+        try await WebViewTesting.waitUntil("the opened URL") { !openedURLs.isEmpty }
+        XCTAssertEqual(openedURLs.map(\.absoluteString), ["https://example.com/call"])
+    }
+
+    func testLoadShowsTheMessengerPage() async throws {
+        sdk.launcherURL = "data:text/javascript,customerly.onLeadGenerated('launcher')"
+        sdk.load(settings: CustomerlySettings(app_id: "app"))
+        try await WebViewTesting.waitUntil("the launcher") { leads.contains("launcher") }
+    }
+
+    func testPagesOfOtherOriginsCannotReachTheBridge() async throws {
+        for origin in ["https://example.com/", "http://customerly.io/"] {
+            webView.navigationDelegate = nil
+            webView.loadHTMLString(Self.html, baseURL: URL(string: origin))
+            try await WebViewTesting.waitUntil("the page") { !webView.isLoading }
+            let loaded = try await WebViewTesting.evaluate("location.href", in: webView) as? String
+            XCTAssertEqual(loaded, origin)
+        }
+        XCTAssertEqual(leads, ["host"])
     }
 
     // MARK: - Helpers

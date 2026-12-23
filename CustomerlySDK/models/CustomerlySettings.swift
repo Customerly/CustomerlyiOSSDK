@@ -81,25 +81,29 @@ public struct CustomerlySettings {
         settings.attributes = nil
         settings.company = nil
         settings.events = nil
+        settings.last_page_viewed = nil
         return settings
     }
 
-    /// Applies `other` over these settings. Its nil fields keep the current value, as in the messenger's `update`.
+    /// Applies `other` over these settings. Its nil fields keep the current value, as in the messenger's `update`,
+    /// except for an `email_hash` that signs another email. Attributes and events add up.
     func merging(_ other: CustomerlySettings) -> CustomerlySettings {
+        let newEmail = ContactIdentity(other).email
+        let keepsEmail = newEmail == nil || newEmail == ContactIdentity(self).email
         var settings = other
         settings.user_id = other.user_id ?? user_id
         settings.name = other.name ?? name
         settings.email = other.email ?? email
-        settings.email_hash = other.email_hash ?? email_hash
+        settings.email_hash = other.email_hash ?? (keepsEmail ? email_hash : nil)
         settings.accentColor = other.accentColor ?? accentColor
         settings.contrastColor = other.contrastColor ?? contrastColor
         settings.attachmentsAvailable = other.attachmentsAvailable ?? attachmentsAvailable
         settings.singleConversation = other.singleConversation ?? singleConversation
         settings.last_page_viewed = other.last_page_viewed ?? last_page_viewed
         settings.force_lead = other.force_lead ?? force_lead
-        settings.attributes = other.attributes ?? attributes
+        settings.attributes = other.attributes.map { (attributes ?? [:]).merging($0) { $1 } } ?? attributes
         settings.company = other.company ?? company
-        settings.events = other.events ?? events
+        settings.events = other.events.map { (events ?? []) + $0 } ?? events
         return settings
     }
 }
