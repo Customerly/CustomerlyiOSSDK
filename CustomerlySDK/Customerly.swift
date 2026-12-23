@@ -730,38 +730,6 @@ public class Customerly: NSObject {
         callbacks = CustomerlyCallbacks()
     }
 
-    private func abstractify(_ html: String?) -> String {
-        guard let html = html, !html.isEmpty else {
-            return "📎 Attachment"
-        }
-
-        // Decode HTML entities and strip tags
-        let decoded: String
-        if let data = html.data(using: .utf8),
-           let attributed = try? NSAttributedString(
-                data: data,
-                options: [.documentType: NSAttributedString.DocumentType.html,
-                          .characterEncoding: String.Encoding.utf8.rawValue],
-                documentAttributes: nil) {
-            decoded = attributed.string
-        } else {
-            decoded = html
-        }
-
-        let trimmed = decoded.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if trimmed.isEmpty {
-            return "🖼 Image"
-        }
-
-        if trimmed.count > 100 {
-            let index = trimmed.index(trimmed.startIndex, offsetBy: 100)
-            return "\(trimmed[..<index])..."
-        } else {
-            return trimmed
-        }
-    }
-
     /// Keeps the WebView's own scroll view parked at the origin.
     ///
     /// When a text field is focused, WebKit scrolls the WebView's scroll view to lift the caret
@@ -948,14 +916,14 @@ extension Customerly: WKScriptMessageHandler {
                 // otherwise the user would get a redundant banner for a chat they're actively viewing.
                 if controller == nil {
                     let content = UNMutableNotificationContent()
-                    let abstractedMessage = abstractify(unreadMessage.message ?? "")
+                    let preview = MessagePreview.text(from: unreadMessage.message)
 
                     // Set title and message based on accountName availability
                     if let accountName = unreadMessage.accountName, !accountName.isEmpty {
                         content.title = accountName
-                        content.body = abstractedMessage
+                        content.body = preview
                     } else {
-                        content.title = abstractedMessage
+                        content.title = preview
                     }
 
                     content.sound = .default
