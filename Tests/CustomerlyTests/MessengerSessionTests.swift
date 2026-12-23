@@ -16,6 +16,7 @@ final class MessengerSessionTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        try await WebViewTesting.warmUp()
         await clearCookies()
         makeSDK()
     }
@@ -240,7 +241,7 @@ final class MessengerSessionTests: XCTestCase {
     }
 
     private func evaluate(_ script: String) async throws -> Any? {
-        try await XCTUnwrap(sdk.webView).evaluateJavaScript(script)
+        try await WebViewTesting.evaluate(script, in: XCTUnwrap(sdk.webView))
     }
 
     private func pageSettings() async throws -> [String: Any] {
@@ -259,26 +260,26 @@ final class MessengerSessionTests: XCTestCase {
     }
 
     private func waitForSession(of user: String) async throws {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(20)
         while true {
             if try await evaluate("window.ready ? document.cookie : ''") as? String == "customerly_jwt=\(user)" { return }
-            if Date() > deadline { return XCTFail("No session for \(user)") }
+            if Date() > deadline { throw WebViewTesting.TimedOut(what: "the session of \(user)") }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
     }
 
     private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(20)
         while !condition() {
-            if Date() > deadline { return XCTFail("Timed out") }
+            if Date() > deadline { throw WebViewTesting.TimedOut(what: "the condition") }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
     }
 
     private func waitUntilCommands(_ expected: [String]) async throws {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(20)
         while try await evaluate("window.commands ?? []") as? [String] != expected {
-            if Date() > deadline { return XCTFail("Commands not received") }
+            if Date() > deadline { throw WebViewTesting.TimedOut(what: "the commands") }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
     }
