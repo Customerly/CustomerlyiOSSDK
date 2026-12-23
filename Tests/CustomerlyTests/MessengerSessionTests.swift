@@ -21,7 +21,7 @@ final class MessengerSessionTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        sdk.webView?.configuration.userContentController.removeAllScriptMessageHandlers()
+        sdk.webView?.configuration.userContentController.removeScriptMessageHandler(forName: "customerlyNative")
         sdk = nil
         await clearCookies()
         try await super.tearDown()
@@ -224,7 +224,7 @@ final class MessengerSessionTests: XCTestCase {
     // MARK: - Helpers
 
     private func makeSDK(readyDelay: Int = 0) {
-        sdk?.webView?.configuration.userContentController.removeAllScriptMessageHandlers()
+        sdk?.webView?.configuration.userContentController.removeScriptMessageHandler(forName: "customerlyNative")
         initializedCount = 0
         notificationCleanups = 0
         sdk = Customerly()
