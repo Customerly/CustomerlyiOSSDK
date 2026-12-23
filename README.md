@@ -161,6 +161,8 @@ Initializes the Customerly SDK with the provided settings.
 Customerly.shared.load(settings: CustomerlySettings(app_id: "YOUR_APP_ID"), parent: self)
 ```
 
+Calling it again, or changing the settings of a `CustomerlyView`, switches to the user in the new settings if it is another user. Settings with no user keep the current one signed in. After a `logout()`, don't pass the settings of the signed-out user again: they sign that user back in.
+
 #### setParent
 
 Sets a new parent view controller for presenting the messenger.
@@ -171,11 +173,20 @@ Customerly.shared.setParent(self)
 
 #### update
 
-Updates the Customerly SDK settings.
+Updates the Customerly SDK settings, for example when a user signs in.
 
 ```swift
-Customerly.shared.update(settings: CustomerlySettings(app_id: "YOUR_APP_ID"))
+Customerly.shared.update(settings: CustomerlySettings(
+    app_id: "YOUR_APP_ID",
+    user_id: "123",
+    name: "John Doe",
+    email: "john@example.com"
+))
 ```
+
+The settings you omit keep their value, the user included: `update` without a `user_id` and an `email` does not sign the user out, only [`logout()`](#logout) does.
+
+A different `user_id`, or a different `email` without a `user_id`, is another user: the SDK ends the current session and starts a new one. Pass the same identifiers every time, and the `user_id` too when you change a user's email. If one user has only a `user_id` and the next one only an `email`, the SDK can't tell them apart: call `logout()` between them.
 
 #### requestNotificationPermissionIfNeeded
 
@@ -215,7 +226,7 @@ Customerly.shared.back()
 
 #### logout
 
-Logs out the current user.
+Logs out the current user. Call it every time a user signs out of your app: the messenger session is kept on the device until then, also when the app restarts.
 
 ```swift
 Customerly.shared.logout()

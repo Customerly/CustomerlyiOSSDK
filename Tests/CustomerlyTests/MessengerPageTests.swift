@@ -23,8 +23,7 @@ final class MessengerPageTests: XCTestCase {
         webView.navigationDelegate = navigation
         webView.uiDelegate = sdk
         webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
-        sdk.isLoadingMessengerPage = true
-        webView.loadHTMLString(Self.html, baseURL: MessengerPage.url)
+        sdk.messengerNavigation = webView.loadHTMLString(Self.html, baseURL: MessengerPage.url)
         try await WebViewTesting.waitUntil("the page") { leads.contains("host") }
         navigation.policies = []
     }
@@ -142,6 +141,10 @@ private final class NavigationRecorder: NSObject, WKNavigationDelegate {
 
     init(sdk: Customerly) {
         self.sdk = sdk
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        sdk.webView(webView, didCommit: navigation)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
