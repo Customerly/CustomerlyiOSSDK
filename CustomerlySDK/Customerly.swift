@@ -27,7 +27,7 @@ public class Customerly: NSObject {
         }
     }
 
-    private var webView: WKWebView?
+    private(set) var webView: WKWebView?
     // Container view controller presenting the messenger
     private var controller: UIViewController?
     // Parent view controller for presenting the messenger
@@ -45,8 +45,9 @@ public class Customerly: NSObject {
     // Set while the SDK loads its own page: any other main-frame navigation comes from the content.
     var isLoadingMessengerPage = false
     var openURL: (URL) -> Void = { UIApplication.shared.open($0, options: [:], completionHandler: nil) }
+    var launcherURL = "https://messenger.customerly.io/launcher.js"
 
-    private override init() {
+    override init() {
         super.init()
         NotificationCenter.default.addObserver(
             self,
@@ -88,6 +89,7 @@ public class Customerly: NSObject {
 
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.navigationDelegate = self
+        wv.uiDelegate = self
         wv.isHidden = true
         wv.backgroundColor = .systemBackground
         wv.isOpaque = false
@@ -160,7 +162,7 @@ public class Customerly: NSObject {
           </head>
           <body>
             <script>
-                !function(){var e=window,i=document,t="customerly",n="queue",o="load",r="settings",u=e[t]=e[t]||[];if(u.t){return void u.i("[customerly] SDK already initialized. Snippet included twice.")}u.t=!0;u.loaded=!1;u.o=["event","attribute","update","show","hide","open","close"];u[n]=[];u.i=function(t){e.console&&!u.debug&&console.error&&console.error(t)};u.u=function(e){return function(){var t=Array.prototype.slice.call(arguments);return t.unshift(e),u[n].push(t),u}};u[o]=function(t){u[r]=t||{};if(u.loaded){return void u.i("[customerly] SDK already loaded. Use `customerly.update` to change settings.")}u.loaded=!0;var e=i.createElement("script");e.type="text/javascript",e.async=!0,e.src="https://messenger.customerly.io/launcher.js";var n=i.getElementsByTagName("script")[0];n.parentNode.insertBefore(e,n)};u.o.forEach(function(t){u[t]=u.u(t)})}();
+                !function(){var e=window,i=document,t="customerly",n="queue",o="load",r="settings",u=e[t]=e[t]||[];if(u.t){return void u.i("[customerly] SDK already initialized. Snippet included twice.")}u.t=!0;u.loaded=!1;u.o=["event","attribute","update","show","hide","open","close"];u[n]=[];u.i=function(t){e.console&&!u.debug&&console.error&&console.error(t)};u.u=function(e){return function(){var t=Array.prototype.slice.call(arguments);return t.unshift(e),u[n].push(t),u}};u[o]=function(t){u[r]=t||{};if(u.loaded){return void u.i("[customerly] SDK already loaded. Use `customerly.update` to change settings.")}u.loaded=!0;var e=i.createElement("script");e.type="text/javascript",e.async=!0,e.src="\(launcherURL)";var n=i.getElementsByTagName("script")[0];n.parentNode.insertBefore(e,n)};u.o.forEach(function(t){u[t]=u.u(t)})}();
 
                 // Register callbacks
                 customerly.onMessengerInitialized = function() {
@@ -1066,9 +1068,31 @@ extension Customerly: WKNavigationDelegate {
         if let url = url, navigationAction.navigationType == .linkActivated, MessengerPage.canOpenExternally(url) {
             openURL(url)
         } else {
-            Customerly.log("Blocked navigation to \(url?.absoluteString ?? "unknown URL")")
+            logBlockedNavigation(to: url)
         }
         decisionHandler(.cancel)
+    }
+
+    /// Logs only the scheme and the host: the rest of a URL can carry personal data or tokens.
+    private func logBlockedNavigation(to url: URL?) {
+        Customerly.log("Blocked navigation to \(url?.scheme ?? "unknown"):\(url?.host ?? "")")
+    }
+}
+
+extension Customerly: WKUIDelegate {
+    /// Handles `window.open`, which the messenger uses for video calls, articles and calendars.
+    public func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url = navigationAction.request.url, MessengerPage.canOpenExternally(url) {
+            openURL(url)
+        } else {
+            logBlockedNavigation(to: navigationAction.request.url)
+        }
+        return nil
     }
 }
 
