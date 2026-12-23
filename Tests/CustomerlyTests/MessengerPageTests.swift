@@ -13,6 +13,7 @@ final class MessengerPageTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        try await WebViewTesting.warmUp()
         sdk.openURL = { [unowned self] in openedURLs.append($0) }
         sdk.setOnLeadGenerated { [unowned self] in leads.append($0) }
 
@@ -21,7 +22,7 @@ final class MessengerPageTests: XCTestCase {
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: configuration)
         webView.navigationDelegate = navigation
         sdk.messengerNavigation = webView.loadHTMLString(Self.html, baseURL: MessengerPage.url)
-        try await waitUntil { self.leads.contains("host") }
+        try await WebViewTesting.waitUntil("the page") { leads.contains("host") }
         navigation.policies = []
     }
 
@@ -35,7 +36,7 @@ final class MessengerPageTests: XCTestCase {
     func testOnlyTheMessengerPageReachesTheBridge() async throws {
         // The frame posts to the bridge first and to the page after, so once "relayed" is in, "frame" was handled.
         try await run("frame.contentWindow.postMessage('bridge', '*')")
-        try await waitUntil { self.leads.contains("relayed") }
+        try await WebViewTesting.waitUntil("the relayed message") { leads.contains("relayed") }
         XCTAssertEqual(leads, ["host", "relayed"])
     }
 
@@ -67,24 +68,16 @@ final class MessengerPageTests: XCTestCase {
     // MARK: - Helpers
 
     private func run(_ script: String) async throws {
-        _ = try await webView.evaluateJavaScript("""
+        _ = try await WebViewTesting.evaluate("""
             var frame = document.getElementById('frame'), link = document.getElementById('link'); \(script); 1
-            """)
+            """, in: webView)
     }
 
     /// Runs a script that navigates, and waits for the SDK to decide on that navigation.
     private func navigate(_ script: String) async throws {
         let count = navigation.policies.count
         try await run(script)
-        try await waitUntil { self.navigation.policies.count > count }
-    }
-
-    private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(10)
-        while !condition() {
-            if Date() > deadline { return XCTFail("Timed out") }
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
+        try await WebViewTesting.waitUntil("the navigation decision") { navigation.policies.count > count }
     }
 
     private static let html = """
