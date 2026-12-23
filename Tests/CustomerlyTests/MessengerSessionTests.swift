@@ -113,7 +113,127 @@ final class MessengerSessionTests: XCTestCase {
         XCTAssertEqual(commands, [])
     }
 
+    func testOnlyLogoutSignsTheUserOut() async throws {
+        sdk.load(settings: userA)
+        try await waitForSession(of: "A")
+        _ = try await evaluate("window.marker = 1")
+
+        sdk.update(settings: CustomerlySettings(app_id: "app", accentColor: "#000000"))
+        sdk.load(settings: anonymous)
+
+        let marker = try await evaluate("window.marker") as? Int
+        XCTAssertEqual(marker, 1)
+        XCTAssertEqual(notificationCleanups, 0)
+
+        sdk.webViewWebContentProcessDidTerminate(try XCTUnwrap(sdk.webView))
+        try await waitForSession(of: "A")
+        let settings = try await pageSettings()
+        XCTAssertEqual(settings["email_hash"] as? String, "hash-a")
+        XCTAssertEqual(settings["accentColor"] as? String, "#000000")
+    }
+
+    func testALateCommitOfThePreviousPageKeepsTheCookieCleanup() async throws {
+        sdk.load(settings: userA)
+        let previous = try XCTUnwrap(sdk.messengerNavigation)
+        sdk.logout()
+        sdk.webView(try XCTUnwrap(sdk.webView), didCommit: previous)
+        try await waitForSession(of: "anonymous")
+        let scripts = try await evaluate("Array.from(document.scripts).map(s => s.text).join('')") as? String
+        XCTAssertEqual(scripts?.contains("document.cookie.split"), true)
+    }
+
+    // MARK: - Presentation
+
+    func testShowWhileTheMessengerIsClosingPresentsItAgain() async throws {
+        let parent = PresentingViewController()
+        sdk.load(settings: userA, parent: parent)
+        try await waitForSession(of: "A")
+
+        sdk.show()
+        sdk.hide()
+        sdk.show()
+        XCTAssertEqual(parent.presentationCount, 1)
+        parent.finishPresentation()
+        XCTAssertEqual(parent.presentationCount, 2)
+
+        sdk.hide()
+        sdk.show()
+        sdk.hide()
+        parent.finishPresentation()
+        XCTAssertEqual(parent.presentationCount, 2, "the last hide() wins")
+    }
+
+    func testSwitchingUserWhilePresentedOpensTheNewPage() async throws {
+        let parent = PresentingViewController()
+        sdk.load(settings: userA, parent: parent)
+        try await waitForSession(of: "A")
+        sdk.show()
+        parent.finishPresentation()
+
+        sdk.update(settings: userB)
+        try await waitForSession(of: "B")
+        try await waitUntilCommands(["open"])
+    }
+
+    // MARK: - Failed start
+
+    func testShowReloadsAMessengerWhoseLauncherDidNotLoad() async throws {
+        let launcherURL = sdk.launcherURL
+        var failures: [MessengerLoadFailure] = []
+        let parent = PresentingViewController()
+        sdk.setOnMessengerLoadFailed { failures.append($0) }
+        sdk.launcherURL = "http://127.0.0.1:1/launcher.js"
+        sdk.load(settings: userA, parent: parent)
+        sdk.event(name: "early")
+        try await waitUntil { !failures.isEmpty }
+        XCTAssertNil(failures[0].status)
+
+        sdk.launcherURL = launcherURL
+        sdk.show()
+        try await waitForSession(of: "A")
+        try await waitUntilCommands(["event", "open"])
+        XCTAssertEqual(failures.count, 1)
+    }
+
+    func testAPageThatNeverStartsIsReloadedOnTheNextUse() async throws {
+        let launcherURL = sdk.launcherURL
+        sdk.launcherURL = "data:text/javascript,"
+        sdk.load(settings: userA)
+        try await waitUntil { self.sdk.webView?.isLoading == false }
+
+        sdk.launcherURL = launcherURL
+        sdk.maxStartDuration = 0
+        sdk.load(settings: userA)
+        try await waitForSession(of: "A")
+    }
+
+    func testAPageThatDiesBeforeItIsReadyIsReloadedOnTheNextUse() async throws {
+        makeSDK(readyDelay: 500)
+        sdk.load(settings: userA)
+        let firstPage = sdk.messengerNavigation
+        sdk.webViewWebContentProcessDidTerminate(try XCTUnwrap(sdk.webView))
+        XCTAssertTrue(sdk.messengerNavigation === firstPage)
+        sdk.load(settings: userA)
+        XCTAssertFalse(sdk.messengerNavigation === firstPage)
+        try await waitForSession(of: "A")
+    }
+
     // MARK: - Messenger process
+
+    func testAReloadDoesNotSendEventsAndAttributesAgain() async throws {
+        sdk.load(settings: CustomerlySettings(app_id: "app", user_id: "A", attributes: ["plan": "free"], events: [Event(name: "signup")]))
+        try await waitForSession(of: "A")
+        let first = try await pageSettings()
+        XCTAssertNotNil(first["events"])
+        sdk.update(settings: CustomerlySettings(app_id: "app", attributes: ["plan": "pro"], events: [Event(name: "upgrade")]))
+        _ = try await evaluate("window.ready = false")
+
+        sdk.webViewWebContentProcessDidTerminate(try XCTUnwrap(sdk.webView))
+        try await waitForSession(of: "A")
+        let settings = try await pageSettings()
+        XCTAssertNil(settings["events"])
+        XCTAssertNil(settings["attributes"])
+    }
 
     func testMessengerIsReloadedWhenItsProcessEnds() async throws {
         sdk.load(settings: userA)
@@ -156,6 +276,22 @@ final class MessengerSessionTests: XCTestCase {
         XCTAssertEqual(commands, ["event"])
     }
 
+    func testUpdatesBeforeTheMessengerIsReadyAddUp() async throws {
+        makeSDK(readyDelay: 500)
+        sdk.load(settings: CustomerlySettings(app_id: "app", user_id: "A", attributes: ["x": 1], events: [Event(name: "a")]))
+        sdk.attribute(name: "y", value: "old")
+        sdk.attribute(name: "z", value: "kept")
+        sdk.update(settings: CustomerlySettings(app_id: "app", attributes: ["y": "new"], events: [Event(name: "b")]))
+        try await waitForSession(of: "A")
+
+        let settings = try await pageSettings()
+        XCTAssertEqual((settings["events"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["a", "b"])
+        let attributes = try XCTUnwrap(settings["attributes"] as? [String: Any])
+        XCTAssertEqual(attributes["x"] as? Int, 1)
+        XCTAssertEqual(attributes["y"] as? String, "new")
+        try await waitUntilCommands(["attribute"])
+    }
+
     func testUpdateOfTheSameUserAndLoginKeepThePage() async throws {
         sdk.load(settings: anonymous)
         try await waitForSession(of: "anonymous")
@@ -184,6 +320,12 @@ final class MessengerSessionTests: XCTestCase {
         sdk.load(settings: userB)
         try await waitForSession(of: "B")
         XCTAssertEqual(notificationCleanups, 1)
+
+        sdk.update(settings: userA)
+        try await waitForSession(of: "A")
+        sdk.load(settings: userB)
+        try await waitForSession(of: "B")
+        XCTAssertEqual(notificationCleanups, 3)
     }
 
     func testCommandsOfThePreviousUserAreDropped() async throws {
@@ -207,9 +349,22 @@ final class MessengerSessionTests: XCTestCase {
         XCTAssertTrue(identity("A", "a@x.com").continues(as: identity("A", "new@x.com")))
         XCTAssertTrue(identity("A", "a@x.com").continues(as: identity(nil, " A@X.com ")))
         XCTAssertFalse(identity("A", "a@x.com").continues(as: identity("B", "a@x.com")))
-        XCTAssertFalse(identity("A", nil).continues(as: identity(nil, "a@x.com")))
-        XCTAssertFalse(identity("A", nil).continues(as: identity(nil, nil)))
+        XCTAssertFalse(identity(nil, "a@x.com").continues(as: identity("B", "b@x.com")))
+        XCTAssertTrue(identity("A", nil).continues(as: identity(nil, "a@x.com")))
+        XCTAssertTrue(identity("A", nil).continues(as: identity(nil, nil)))
         XCTAssertEqual(identity("", " "), .anonymous)
+    }
+
+    func testMergingDropsTheHashOfAnotherEmail() {
+        func hash(after update: CustomerlySettings) -> String? { userA.merging(update).email_hash }
+        XCTAssertEqual(hash(after: anonymous), "hash-a")
+        XCTAssertEqual(hash(after: CustomerlySettings(app_id: "app", email: " A@example.com")), "hash-a")
+        XCTAssertNil(hash(after: CustomerlySettings(app_id: "app", user_id: "A", email: "new@example.com")))
+        XCTAssertEqual(hash(after: CustomerlySettings(app_id: "app", email: "new@example.com", email_hash: "new")), "new")
+    }
+
+    func testLogoutForgetsTheLastPageViewed() {
+        XCTAssertNil(CustomerlySettings(app_id: "app", last_page_viewed: "Orders").withoutContact().last_page_viewed)
     }
 
     func testOnlyMessengerCookiesAreCleared() throws {
@@ -305,13 +460,16 @@ final class MessengerSessionTests: XCTestCase {
 /// Stands in for the host's view controller: the test decides when the presentation ends.
 private final class PresentingViewController: UIViewController {
     private var completion: (() -> Void)?
+    private(set) var presentationCount = 0
 
     override func present(_ viewController: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
         self.completion = completion
+        presentationCount += 1
     }
 
     func finishPresentation() {
+        let completion = self.completion
+        self.completion = nil
         completion?()
-        completion = nil
     }
 }

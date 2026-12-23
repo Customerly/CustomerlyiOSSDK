@@ -36,6 +36,8 @@ public class Customerly: NSObject {
     private var callbacks = CustomerlyCallbacks()
     private var isPresenting: Bool = false
     private var isClosing = false
+    // A `show()` received while the messenger is closing, honoured once it's closed.
+    private var showAfterClosing: (() -> Void)?
     private var webViewBottomConstraint: NSLayoutConstraint?
     // The view the WebView is laid out in, used to measure the keyboard overlap while presented
     private weak var webViewContainer: UIView?
@@ -56,6 +58,10 @@ public class Customerly: NSObject {
     var messengerNavigation: WKNavigation?
     private var isPageCommitted = false
     private var isMessengerReady = false
+    // The messenger never retries a failed start: the page has to be loaded again.
+    private var hasLoadFailed = false
+    private var pageLoadDate = Date()
+    var maxStartDuration: TimeInterval = 30
     private var hasNotifiedInitialized = false
     private var pendingCommands: [PendingCommand] = []
     private static let maxPendingCommands = 100
@@ -63,6 +69,7 @@ public class Customerly: NSObject {
     private struct PendingCommand {
         let script: String
         let onlyWhilePresented: Bool
+        let attribute: String?
     }
 
     private var sessionResetsInFlight = 0
@@ -79,8 +86,8 @@ public class Customerly: NSObject {
 
     /// Loads and initializes the SDK with the provided settings
     ///
-    /// Once the SDK is loaded, calling it again only sets the parent, unless the settings carry a different
-    /// `user_id` or `email` than the previous call: the messenger then switches to that contact.
+    /// Once the SDK is loaded, calling it again only sets the parent, unless the settings carry another user:
+    /// the messenger then switches to that user. Settings with no user never sign out the current one.
     /// - Parameters:
     ///   - settings: Configuration settings for the SDK
     ///   - parent: The view controller from which to present the messenger modally
@@ -92,9 +99,11 @@ public class Customerly: NSObject {
                 self.parentViewController = parent
             }
             let newIdentity = ContactIdentity(settings)
-            if newIdentity != loadedIdentity {
+            if newIdentity != .anonymous, newIdentity != loadedIdentity || !identity.continues(as: newIdentity) {
                 loadedIdentity = newIdentity
                 update(settings: settings)
+            } else {
+                reloadIfStartFailed()
             }
             return
         }
@@ -196,7 +205,7 @@ public class Customerly: NSObject {
           <body>
             <script>
                 \(clearSessionScript)
-                !function(){var e=window,i=document,t="customerly",n="queue",o="load",r="settings",u=e[t]=e[t]||[];if(u.t){return void u.i("[customerly] SDK already initialized. Snippet included twice.")}u.t=!0;u.loaded=!1;u.o=["event","attribute","update","show","hide","open","close"];u[n]=[];u.i=function(t){e.console&&!u.debug&&console.error&&console.error(t)};u.u=function(e){return function(){var t=Array.prototype.slice.call(arguments);return t.unshift(e),u[n].push(t),u}};u[o]=function(t){u[r]=t||{};if(u.loaded){return void u.i("[customerly] SDK already loaded. Use `customerly.update` to change settings.")}u.loaded=!0;var e=i.createElement("script");e.type="text/javascript",e.async=!0,e.src="\(launcherURL)";var n=i.getElementsByTagName("script")[0];n.parentNode.insertBefore(e,n)};u.o.forEach(function(t){u[t]=u.u(t)})}();
+                !function(){var e=window,i=document,t="customerly",n="queue",o="load",r="settings",u=e[t]=e[t]||[];if(u.t){return void u.i("[customerly] SDK already initialized. Snippet included twice.")}u.t=!0;u.loaded=!1;u.o=["event","attribute","update","show","hide","open","close"];u[n]=[];u.i=function(t){e.console&&!u.debug&&console.error&&console.error(t)};u.u=function(e){return function(){var t=Array.prototype.slice.call(arguments);return t.unshift(e),u[n].push(t),u}};u[o]=function(t){u[r]=t||{};if(u.loaded){return void u.i("[customerly] SDK already loaded. Use `customerly.update` to change settings.")}u.loaded=!0;var e=i.createElement("script");e.type="text/javascript",e.async=!0,e.src="\(launcherURL)",e.onerror=function(){u.onMessengerLoadFailed({message:"The messenger script could not be loaded"})};var n=i.getElementsByTagName("script")[0];n.parentNode.insertBefore(e,n)};u.o.forEach(function(t){u[t]=u.u(t)})}();
 
                 // Register callbacks
                 customerly.onMessengerInitialized = function() {
@@ -314,6 +323,8 @@ public class Customerly: NSObject {
 
         isMessengerReady = false
         isPageCommitted = false
+        hasLoadFailed = false
+        pageLoadDate = Date()
         messengerNavigation = webView?.loadHTMLString(html, baseURL: MessengerPage.url)
     }
 
@@ -321,8 +332,10 @@ public class Customerly: NSObject {
     private func resetSession() {
         isMessengerReady = false
         isPageCommitted = false
+        messengerNavigation = nil
         clearsSessionOnLoad = true
         pendingCommands.removeAll()
+        openIfPresented()
         removeDeliveredNotifications()
 
         sessionResetsInFlight += 1
@@ -333,8 +346,23 @@ public class Customerly: NSObject {
         }
     }
 
+    /// Loads the page again if its last start failed, or is taking too long to be still alive.
+    private func reloadIfStartFailed() {
+        guard !isMessengerReady, hasLoadFailed || Date().timeIntervalSince(pageLoadDate) > maxStartDuration else { return }
+        loadMessengerHTML()
+    }
+
+    private func openIfPresented() {
+        guard controller != nil || isPresenting, !isClosing else { return }
+        runCommand("customerly.open()", onlyWhilePresented: true)
+    }
+
     private func messengerDidBecomeReady() {
         isMessengerReady = true
+        hasLoadFailed = false
+        // Delivered with the page: a reload must not record the events twice or restore old attribute values.
+        settings?.events = nil
+        settings?.attributes = nil
         let commands = pendingCommands
         pendingCommands.removeAll()
         commands.forEach { evaluateJavascript($0.script) }
@@ -342,13 +370,13 @@ public class Customerly: NSObject {
 
     /// Runs a messenger command, or keeps it until the messenger can receive it.
     /// - Parameter onlyWhilePresented: Drops the waiting command if the user closes the messenger first.
-    private func runCommand(_ script: String, onlyWhilePresented: Bool = false) {
+    private func runCommand(_ script: String, onlyWhilePresented: Bool = false, attribute: String? = nil) {
         guard webView != nil else {
             Customerly.log("Error - WebView not loaded")
             return
         }
         guard isMessengerReady else {
-            let command = PendingCommand(script: script, onlyWhilePresented: onlyWhilePresented)
+            let command = PendingCommand(script: script, onlyWhilePresented: onlyWhilePresented, attribute: attribute)
             pendingCommands = (pendingCommands + [command]).suffix(Self.maxPendingCommands)
             return
         }
@@ -380,6 +408,12 @@ public class Customerly: NSObject {
         guard let parent = parentViewController else {
             Customerly.log("Error - No parent view controller set")
             assertionFailure("No parent view controller set. Call load() or setParent() first.")
+            return
+        }
+
+        if isClosing {
+            pendingCommands.removeAll { $0.onlyWhilePresented }
+            showAfterClosing = { [weak self] in self?.show(withoutNavigation: withoutNavigation) }
             return
         }
 
@@ -438,8 +472,10 @@ public class Customerly: NSObject {
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillChangeFrame(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
 
+        reloadIfStartFailed()
         runCommand("customerly.open()", onlyWhilePresented: true)
-        if !withoutNavigation {
+        // A page that is still starting opens on the home, or on a survey that the navigation would replace.
+        if !withoutNavigation, isMessengerReady {
             runCommand("_customerly_sdk.navigate('/', true)", onlyWhilePresented: true)
         }
 
@@ -449,7 +485,7 @@ public class Customerly: NSObject {
             self.controller = containerVC
             self.isPresenting = false
             if self.isClosing {
-                self.hide()
+                self.dismissController()
             }
         }
     }
@@ -459,7 +495,11 @@ public class Customerly: NSObject {
             self.back()
         }
 
-        self.pendingCommands.removeAll { $0.onlyWhilePresented }
+        let showAgain = showAfterClosing
+        showAfterClosing = nil
+        if showAgain == nil {
+            self.pendingCommands.removeAll { $0.onlyWhilePresented }
+        }
         self.isClosing = false
         self.controller = nil
         self.webView?.isHidden = true
@@ -473,12 +513,21 @@ public class Customerly: NSObject {
         // Remove keyboard observers
         NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillHideNotification, object: nil)
+
+        if parentViewController != nil {
+            showAgain?()
+        }
     }
 
     /// Hides the messenger
     public func hide() {
-        guard controller != nil || isPresenting else { return }
+        showAfterClosing = nil
+        guard controller != nil || isPresenting, !isClosing else { return }
         isClosing = true
+        dismissController()
+    }
+
+    private func dismissController() {
         controller?.dismiss(animated: true) {
             self.afterHide()
         }
@@ -489,6 +538,7 @@ public class Customerly: NSObject {
     /// Removes the user's session and message notifications from the device, also when the messenger is not
     /// loaded yet, and closes the messenger if it is open.
     public func logout() {
+        showAfterClosing = nil
         settings = settings?.withoutContact()
         identity = .anonymous
         loadedIdentity = .anonymous
@@ -514,13 +564,13 @@ public class Customerly: NSObject {
     ///   - name: The name of the attribute
     ///   - value: The value of the attribute
     public func attribute(name: String, value: Any) {
-        runCommand("customerly.attribute(\(JSValue.literal(name)), \(JSValue.literal(value)))")
+        runCommand("customerly.attribute(\(JSValue.literal(name)), \(JSValue.literal(value)))", attribute: name)
     }
 
     /// Updates the SDK settings
     ///
-    /// Always pass the `user_id` or `email` of the signed-in user: settings with a different one, or with none,
-    /// end the session of the current user.
+    /// The omitted settings keep their value, the user included: only `logout()` signs a user out. A different
+    /// `user_id`, or a different `email` without a `user_id`, is another user and starts a new session.
     /// - Parameter settings: The new settings to apply
     public func update(settings: CustomerlySettings) {
         let newIdentity = ContactIdentity(settings)
@@ -533,16 +583,22 @@ public class Customerly: NSObject {
         }
 
         let previousSettings = self.settings?.dictionary ?? [:]
-        let newSettings = self.settings?.merging(settings) ?? settings
-        self.settings = newSettings
+        var newSettings = self.settings?.merging(settings) ?? settings
         identity = identity.merging(newIdentity)
 
         guard isMessengerReady else {
+            self.settings = newSettings
+            pendingCommands.removeAll { $0.attribute.map { settings.attributes?[$0] != nil } ?? false }
             if !NSDictionary(dictionary: previousSettings).isEqual(to: newSettings.dictionary) {
                 loadMessengerHTML()
+            } else {
+                reloadIfStartFailed()
             }
             return
         }
+        newSettings.events = nil
+        newSettings.attributes = nil
+        self.settings = newSettings
         evaluateJavascript("customerly.update(\(JSValue.literal(settings.dictionary)))")
     }
 
@@ -578,6 +634,7 @@ public class Customerly: NSObject {
     ///   - attributes: Optional attributes for the lead
     public func registerLead(email: String, attributes: [String: String]? = nil) {
         let attributesJson = attributes.map { JSValue.literal($0) } ?? "null"
+        reloadIfStartFailed()
         runCommand("customerly.registerLead(\(JSValue.literal(email)), \(attributesJson))")
     }
 
@@ -1014,7 +1071,7 @@ extension Customerly: WKScriptMessageHandler {
                 }
 
             case "onMessengerLoadFailed":
-                messengerDidBecomeReady()
+                hasLoadFailed = !isMessengerReady
                 callbacks.onMessengerLoadFailed?(MessengerLoadFailure(from: messageData ?? [:]))
 
             case "onNewConversation":
@@ -1143,12 +1200,13 @@ extension Customerly: WKNavigationDelegate {
     }
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        // A page that dies before it is ready is not retried, so that a crash can't loop.
-        guard isMessengerReady else { return }
-        loadMessengerHTML()
-        if controller != nil {
-            runCommand("customerly.open()", onlyWhilePresented: true)
+        // A page that dies before it is ready is reloaded only on the next use, so that a crash can't loop.
+        guard isMessengerReady else {
+            hasLoadFailed = true
+            return
         }
+        loadMessengerHTML()
+        openIfPresented()
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

@@ -22,13 +22,12 @@ struct ContactIdentity: Equatable {
         self.init(userId: normalized(settings.user_id), email: normalized(settings.email)?.lowercased())
     }
 
-    /// Whether the current session can go on with `next`. An anonymous visitor can sign in and keep their
-    /// conversations, while an identified contact goes on only when `next` is provably the same one.
+    /// Whether the current session can go on with `next`. Same rule as the messenger: `user_id` decides when both
+    /// have one, then `email`, and a missing field never means a different contact.
     func continues(as next: ContactIdentity) -> Bool {
-        if self == .anonymous { return true }
         if let userId = userId, let nextUserId = next.userId { return userId == nextUserId }
         if let email = email, let nextEmail = next.email { return email == nextEmail }
-        return false
+        return true
     }
 
     func merging(_ next: ContactIdentity) -> ContactIdentity {

@@ -161,7 +161,7 @@ Initializes the Customerly SDK with the provided settings.
 Customerly.shared.load(settings: CustomerlySettings(app_id: "YOUR_APP_ID"), parent: self)
 ```
 
-Calling it again, or changing the settings of a `CustomerlyView`, switches to the user in the new settings only if that user differs from the one in the previous `load`. After a `logout()`, don't pass the settings of the signed-out user again: they sign that user back in.
+Calling it again, or changing the settings of a `CustomerlyView`, switches to the user in the new settings if it is another user. Settings with no user keep the current one signed in. After a `logout()`, don't pass the settings of the signed-out user again: they sign that user back in.
 
 #### setParent
 
@@ -184,7 +184,9 @@ Customerly.shared.update(settings: CustomerlySettings(
 ))
 ```
 
-Always pass the `user_id` or `email` of the signed-in user, also when you only change other settings. Settings with a different user, or with no user, end the session of the current one.
+The settings you omit keep their value, the user included: `update` without a `user_id` and an `email` does not sign the user out, only [`logout()`](#logout) does.
+
+A different `user_id`, or a different `email` without a `user_id`, is another user: the SDK ends the current session and starts a new one. Pass the same identifiers every time, and the `user_id` too when you change a user's email. If one user has only a `user_id` and the next one only an `email`, the SDK can't tell them apart: call `logout()` between them.
 
 #### requestNotificationPermissionIfNeeded
 
