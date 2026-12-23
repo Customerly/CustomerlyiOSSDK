@@ -69,7 +69,7 @@ public struct CustomerlySettings {
         company.map { dict["company"] = $0.dictionary }
         events.map { dict["events"] = $0.map { $0.dictionary } }
 
-        return dict
+        return JSValue.droppingUnsupportedValues(dict)
     }
 }
 

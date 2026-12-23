@@ -38,4 +38,25 @@ enum JSValue {
             .replacingOccurrences(of: ">", with: "\\u003e")
             .replacingOccurrences(of: "&", with: "\\u0026")
     }
+
+    static let supportedTypesHint = "use strings, finite numbers, booleans, arrays and dictionaries."
+
+    static func isSupported(_ value: Any) -> Bool {
+        JSONSerialization.isValidJSONObject([value])
+    }
+
+    /// Removes the values JSON can't hold, at any depth, so that one of them can't stop the others from being sent.
+    static func droppingUnsupportedValues(_ dictionary: [String: Any]) -> [String: Any] {
+        dictionary.reduce(into: [:]) { result, entry in
+            result[entry.key] = supportedPart(of: entry.value, name: entry.key)
+        }
+    }
+
+    private static func supportedPart(of value: Any, name: String) -> Any? {
+        if isSupported(value) { return value }
+        if let dictionary = value as? [String: Any] { return droppingUnsupportedValues(dictionary) }
+        if let array = value as? [Any] { return array.compactMap { supportedPart(of: $0, name: name) } }
+        Customerly.log("Error - The value of \"\(name)\" can't be sent to the messenger: \(supportedTypesHint)")
+        return nil
+    }
 }

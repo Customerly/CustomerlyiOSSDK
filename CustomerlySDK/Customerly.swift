@@ -141,10 +141,6 @@ public class Customerly: NSObject {
         var settingsWithDevice = settings.dictionary
         settingsWithDevice["device"] = getDeviceInfo()
 
-        guard JSONSerialization.isValidJSONObject(settingsWithDevice) else {
-            Customerly.log("Error - Settings contain values that can't be sent to the messenger. Use strings, numbers and booleans.")
-            return
-        }
         let settingsString = JSValue.inlineScriptLiteral(settingsWithDevice)
 
         let html = """
@@ -442,6 +438,10 @@ public class Customerly: NSObject {
     ///   - name: The name of the attribute
     ///   - value: The value of the attribute
     public func attribute(name: String, value: Any) {
+        guard JSValue.isSupported(value) else {
+            Customerly.log("Error - The value of attribute \"\(name)\" can't be sent to the messenger: \(JSValue.supportedTypesHint)")
+            return
+        }
         evaluateJavascript("customerly.attribute(\(JSValue.literal(name)), \(JSValue.literal(value)))")
     }
 
