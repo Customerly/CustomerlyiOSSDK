@@ -52,8 +52,10 @@ struct SampleAppApp: App {
                             let settings = CustomerlySettings(
                                 app_id: "YOUR_APP_ID",
                                 user_id: "123",
-                                name: "Giorgio",
-                                email: "gb@customerly.io",
+                                name: "John Doe",
+                                email: "john@example.com",
+                                // Your server creates it for the signed-in user: see "Identity verification" in the README.
+                                email_hash: "EMAIL_HASH_FROM_YOUR_SERVER"
                             )
                             Customerly.shared.update(settings: settings)
                         }

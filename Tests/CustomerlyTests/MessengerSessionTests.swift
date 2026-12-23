@@ -211,6 +211,13 @@ final class MessengerSessionTests: XCTestCase {
         XCTAssertEqual(identity("", " "), .anonymous)
     }
 
+    func testUserWithoutEmailHashIsUnverified() {
+        XCTAssertTrue(ContactIdentity(userB).isUnverified(emailHash: nil))
+        XCTAssertTrue(ContactIdentity(userA).isUnverified(emailHash: ""))
+        XCTAssertFalse(ContactIdentity(userA).isUnverified(emailHash: "hash-a"))
+        XCTAssertFalse(ContactIdentity(anonymous).isUnverified(emailHash: nil))
+    }
+
     func testOnlyMessengerCookiesAreCleared() throws {
         func cookie(_ name: String, _ domain: String) throws -> HTTPCookie {
             try XCTUnwrap(HTTPCookie(properties: [.name: name, .value: "1", .domain: domain, .path: "/"]))

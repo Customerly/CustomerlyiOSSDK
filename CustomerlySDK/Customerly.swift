@@ -99,6 +99,7 @@ public class Customerly: NSObject {
             return
         }
 
+        warnIfUnverified(settings)
         self.settings = settings
         self.identity = ContactIdentity(settings)
         self.loadedIdentity = identity
@@ -340,6 +341,11 @@ public class Customerly: NSObject {
         commands.forEach { evaluateJavascript($0.script) }
     }
 
+    private func warnIfUnverified(_ settings: CustomerlySettings) {
+        guard ContactIdentity(settings).isUnverified(emailHash: settings.email_hash) else { return }
+        Customerly.log("Warning - User set without email_hash. Create it on your server: see \"Identity verification\" in the README.")
+    }
+
     /// Runs a messenger command, or keeps it until the messenger can receive it.
     /// - Parameter onlyWhilePresented: Drops the waiting command if the user closes the messenger first.
     private func runCommand(_ script: String, onlyWhilePresented: Bool = false) {
@@ -523,6 +529,7 @@ public class Customerly: NSObject {
     /// end the session of the current user.
     /// - Parameter settings: The new settings to apply
     public func update(settings: CustomerlySettings) {
+        warnIfUnverified(settings)
         let newIdentity = ContactIdentity(settings)
 
         guard identity.continues(as: newIdentity) else {
