@@ -119,6 +119,7 @@ public class Customerly: NSObject {
 
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.navigationDelegate = self
+        wv.uiDelegate = self
         wv.isHidden = true
         wv.backgroundColor = .systemBackground
         wv.isOpaque = false
@@ -1238,9 +1239,31 @@ extension Customerly: WKNavigationDelegate {
         if let url = url, navigationAction.navigationType == .linkActivated, MessengerPage.canOpenExternally(url) {
             openURL(url)
         } else {
-            Customerly.log("Blocked navigation to \(url?.absoluteString ?? "unknown URL")")
+            logBlockedNavigation(to: url)
         }
         decisionHandler(.cancel)
+    }
+
+    /// Logs only the scheme and the host: the rest of a URL can carry personal data or tokens.
+    private func logBlockedNavigation(to url: URL?) {
+        Customerly.log("Blocked navigation to \(url?.scheme ?? "unknown"):\(url?.host ?? "")")
+    }
+}
+
+extension Customerly: WKUIDelegate {
+    /// Handles `window.open`, which the messenger uses for video calls, articles and calendars.
+    public func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url = navigationAction.request.url, MessengerPage.canOpenExternally(url) {
+            openURL(url)
+        } else {
+            logBlockedNavigation(to: navigationAction.request.url)
+        }
+        return nil
     }
 }
 
