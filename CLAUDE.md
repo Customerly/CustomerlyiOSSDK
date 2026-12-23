@@ -23,11 +23,12 @@ Other structural notes:
 
 - `Customerly` is a `NSObject` **singleton** (`Customerly.shared`) holding all state (webView, callbacks, parent VC). It must be driven on the main thread.
 - **Two-step init**: `load(settings:)` creates the webview, and a **parent view controller** must be set (via `load(settings:parent:)` or `setParent(_:)`) before `show()` can present. `CustomerlyView` (a `UIViewControllerRepresentable`) is the SwiftUI entry point that wires both automatically.
-- The webview is **preloaded once and reused** — `show()` reparents the same `WKWebView` into a freshly-presented container VC; `hide()`/dismiss tears the container down but keeps the webview alive. `load()` is a no-op if a webView already exists.
+- The webview is **preloaded once and reused** — `show()` reparents the same `WKWebView` into a freshly-presented container VC; `hide()`/dismiss tears the container down but keeps the webview alive. `load()` on an existing webView only updates the parent, or switches contact when its identity differs from the previous `load()`.
 - Callbacks are stored as type-safe optional closures on the `CustomerlyCallbacks` struct; the compiler enforces signatures at registration. They can be set before `load()`. The class is `@MainActor`-isolated — drive it from the main thread.
 - Some incoming events have **side effects beyond the callback**: `onNewMessageReceived` schedules a local `UNUserNotification`, `onRealtimeVideoReceived`/`onSurveyPresented` auto-call `show()`, `onChatClosed` calls `hide()`.
 - `CustomerlySettings` (and nested `Company`/`Event`) are value structs whose `dictionary` computed property is the JSON payload sent to JS. `sdkMode: true` and `disableAutofocus: true` are always injected. Device info (`getDeviceInfo()`) is merged in at load time.
-- Cookies are bridged between `WKWebsiteDataStore` and `HTTPCookieStorage` on load / app-terminate to persist the messenger session.
+- The messenger session lives in `customerly_*` cookies in `WKWebsiteDataStore.default()`. `logout()` and every contact switch go through `resetSession()`, which clears them natively and reloads the page; never rely on the JS `customerly.logout()` alone.
+- Commands go through `runCommand(_:)`, which queues them until the messenger reports it is ready.
 
 ## Models
 

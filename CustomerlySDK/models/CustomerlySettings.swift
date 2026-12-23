@@ -71,6 +71,37 @@ public struct CustomerlySettings {
 
         return dict
     }
+
+    func withoutContact() -> CustomerlySettings {
+        var settings = self
+        settings.user_id = nil
+        settings.name = nil
+        settings.email = nil
+        settings.email_hash = nil
+        settings.attributes = nil
+        settings.company = nil
+        settings.events = nil
+        return settings
+    }
+
+    /// Applies `other` over these settings. Its nil fields keep the current value, as in the messenger's `update`.
+    func merging(_ other: CustomerlySettings) -> CustomerlySettings {
+        var settings = other
+        settings.user_id = other.user_id ?? user_id
+        settings.name = other.name ?? name
+        settings.email = other.email ?? email
+        settings.email_hash = other.email_hash ?? email_hash
+        settings.accentColor = other.accentColor ?? accentColor
+        settings.contrastColor = other.contrastColor ?? contrastColor
+        settings.attachmentsAvailable = other.attachmentsAvailable ?? attachmentsAvailable
+        settings.singleConversation = other.singleConversation ?? singleConversation
+        settings.last_page_viewed = other.last_page_viewed ?? last_page_viewed
+        settings.force_lead = other.force_lead ?? force_lead
+        settings.attributes = other.attributes ?? attributes
+        settings.company = other.company ?? company
+        settings.events = other.events ?? events
+        return settings
+    }
 }
 
 public struct Company {

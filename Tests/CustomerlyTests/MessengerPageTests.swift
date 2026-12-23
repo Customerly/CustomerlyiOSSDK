@@ -5,8 +5,8 @@ import XCTest
 /// Drives the SDK's bridge and navigation delegate from a real WebView that embeds a third-party frame.
 @MainActor
 final class MessengerPageTests: XCTestCase {
-    private let sdk = Customerly.shared
-    private let navigation = NavigationRecorder()
+    private let sdk = Customerly()
+    private lazy var navigation = NavigationRecorder(sdk: sdk)
     private var webView: WKWebView!
     private var openedURLs: [URL] = []
     private var leads: [String?] = []
@@ -20,8 +20,7 @@ final class MessengerPageTests: XCTestCase {
         configuration.userContentController.add(sdk, name: "customerlyNative")
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: configuration)
         webView.navigationDelegate = navigation
-        sdk.isLoadingMessengerPage = true
-        webView.loadHTMLString(Self.html, baseURL: MessengerPage.url)
+        sdk.messengerNavigation = webView.loadHTMLString(Self.html, baseURL: MessengerPage.url)
         try await waitUntil { self.leads.contains("host") }
         navigation.policies = []
     }
@@ -118,11 +117,20 @@ final class MessengerPageTests: XCTestCase {
 /// Forwards navigation decisions to the SDK and records them.
 @MainActor
 private final class NavigationRecorder: NSObject, WKNavigationDelegate {
+    private let sdk: Customerly
     var policies: [WKNavigationActionPolicy] = []
+
+    init(sdk: Customerly) {
+        self.sdk = sdk
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        sdk.webView(webView, didCommit: navigation)
+    }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        Customerly.shared.webView(webView, decidePolicyFor: navigationAction) { policy in
+        sdk.webView(webView, decidePolicyFor: navigationAction) { policy in
             self.policies.append(policy)
             decisionHandler(policy)
         }
