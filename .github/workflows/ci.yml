@@ -58,6 +58,7 @@ jobs:
             -scheme Customerly \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" \
             -skip-testing:CustomerlyTests/MessengerPageTests \
+            -skip-testing:CustomerlyTests/MessengerSessionTests \
             -resultBundlePath TestResults.xcresult
           STATUS=$?
           set -e
@@ -78,7 +79,8 @@ jobs:
           xcodebuild test \
             -scheme Customerly \
             -destination "platform=macOS,variant=Mac Catalyst" \
-            -only-testing:CustomerlyTests/MessengerPageTests
+            -only-testing:CustomerlyTests/MessengerPageTests \
+            -only-testing:CustomerlyTests/MessengerSessionTests
 
   lint:
     name: SwiftLint
