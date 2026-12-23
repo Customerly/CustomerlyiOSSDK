@@ -29,7 +29,7 @@ final class MessengerPageTests: XCTestCase {
     override func tearDown() async throws {
         sdk.removeAllCallbacks()
         webView.navigationDelegate = nil
-        webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "customerlyNative")
         try await super.tearDown()
     }
 
