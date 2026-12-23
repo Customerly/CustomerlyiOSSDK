@@ -355,6 +355,18 @@ final class MessengerSessionTests: XCTestCase {
         XCTAssertEqual(identity("", " "), .anonymous)
     }
 
+    func testUserWithoutEmailHashIsUnverified() {
+        XCTAssertTrue(ContactIdentity(userB).isUnverified(emailHash: nil))
+        XCTAssertTrue(ContactIdentity(userA).isUnverified(emailHash: ""))
+        XCTAssertFalse(ContactIdentity(userA).isUnverified(emailHash: "hash-a"))
+        XCTAssertFalse(ContactIdentity(anonymous).isUnverified(emailHash: nil))
+
+        let restyled = userA.merging(CustomerlySettings(app_id: "app", user_id: "A", accentColor: "#000000"))
+        XCTAssertFalse(ContactIdentity(restyled).isUnverified(emailHash: restyled.email_hash))
+        let renamed = userA.merging(CustomerlySettings(app_id: "app", user_id: "A", email: "new@example.com"))
+        XCTAssertTrue(ContactIdentity(renamed).isUnverified(emailHash: renamed.email_hash))
+    }
+
     func testMergingDropsTheHashOfAnotherEmail() {
         func hash(after update: CustomerlySettings) -> String? { userA.merging(update).email_hash }
         XCTAssertEqual(hash(after: anonymous), "hash-a")

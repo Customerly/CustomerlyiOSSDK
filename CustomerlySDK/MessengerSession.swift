@@ -30,6 +30,10 @@ struct ContactIdentity: Equatable {
         return true
     }
 
+    func isUnverified(emailHash: String?) -> Bool {
+        self != .anonymous && (emailHash ?? "").isEmpty
+    }
+
     func merging(_ next: ContactIdentity) -> ContactIdentity {
         ContactIdentity(userId: next.userId ?? userId, email: next.email ?? email)
     }

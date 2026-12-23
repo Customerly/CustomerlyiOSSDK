@@ -149,6 +149,43 @@ struct SampleAppApp: App {
 }
 ```
 
+## Identity verification
+
+Send an `email_hash` with every signed-in user, so that nobody can sign in to the chat with someone else's email. The hash is an HMAC-SHA256 of the user's email, made with your workspace's identity verification secret. It proves the email only, not the other details you send.
+
+> **Important:** create the hash on your server, never in the app. Anything shipped in an app can be extracted, so the secret must not be in its code, its resources or its remote configuration.
+
+1. Ask our support team for your secret, as explained in the [identity verification guide](https://docs.customerly.io/en/articles/19804-setting-up-identity-verification-for-web-and-mobile-on-customerly), and store it on your server only.
+2. When a user signs in to your app, return the hash of **their own** email from your authenticated API. For example, in Node.js:
+
+   ```js
+   const crypto = require("crypto");
+
+   const emailHash = crypto
+     .createHmac("sha256", process.env.CUSTOMERLY_IDENTITY_SECRET)
+     .update(user.email.toLowerCase())
+     .digest("hex");
+   ```
+
+3. Pass it to the SDK with the same lower-case email:
+
+   ```swift
+   Customerly.shared.update(settings: CustomerlySettings(
+       app_id: "YOUR_APP_ID",
+       user_id: session.userId,
+       name: session.name,
+       email: session.email.lowercased(),
+       email_hash: session.customerlyEmailHash
+   ))
+   ```
+
+4. Call [`logout()`](#logout) when the user signs out.
+5. Once every website and app version in use sends the hash, ask our support team to turn identity verification on. Until then the hash is not enforced.
+
+> **Warning:** once verification is on, users without a valid `email_hash` can no longer authenticate in the chat. That includes the users of older versions of your app that don't send it.
+
+With `Customerly.isLoggingEnabled = true`, the SDK logs a warning when the signed-in user has no `email_hash`.
+
 ## APIs
 
 ### Initialization and Configuration
@@ -180,9 +217,12 @@ Customerly.shared.update(settings: CustomerlySettings(
     app_id: "YOUR_APP_ID",
     user_id: "123",
     name: "John Doe",
-    email: "john@example.com"
+    email: "john@example.com",
+    email_hash: emailHashFromYourServer
 ))
 ```
+
+`email_hash` proves that the email belongs to the signed-in user. When the email changes, pass its new hash too: see [Identity verification](#identity-verification).
 
 The settings you omit keep their value, the user included: `update` without a `user_id` and an `email` does not sign the user out, only [`logout()`](#logout) does.
 
@@ -226,7 +266,7 @@ Customerly.shared.back()
 
 #### logout
 
-Logs out the current user. Call it every time a user signs out of your app: the messenger session is kept on the device until then, also when the app restarts.
+Logs out the current user. Call it every time a user signs out of your app, and before another user signs in on the same device: the messenger session is kept on the device until then, also when the app restarts.
 
 ```swift
 Customerly.shared.logout()
@@ -382,6 +422,7 @@ The sample app provides a complete reference implementation of all SDK features 
 |---|---|
 | See features, pricing and the FAQ | [Customerly Mobile SDK](https://www.customerly.io/mobile-sdk/?utm_source=github&utm_medium=readme&utm_campaign=ios-sdk) |
 | Integrate the messenger step by step | [How to integrate Customerly Live Chat with iOS and Android SDK](https://docs.customerly.io/en/articles/15186-how-to-integrate-customerly-live-chat-with-ios-and-android-sdk) |
+| Verify the identity of your users | [Setting up identity verification for web and mobile](https://docs.customerly.io/en/articles/19804-setting-up-identity-verification-for-web-and-mobile-on-customerly) |
 | Migrate from the legacy SDK | [Customerly Mobile SDKs: new implementation and deprecation of legacy libraries](https://docs.customerly.io/en/articles/48751-customerly-mobile-sdks-new-implementation-and-deprecation-of-legacy-libraries) |
 | Use Customerly in a Flutter app | [How to integrate Customerly with Flutter](https://docs.customerly.io/en/articles/37072-how-to-integrate-customerly-with-flutter) |
 | Use Customerly in a React Native app | [Customerly React Native SDK](https://github.com/Customerly/CustomerlyReactNativeSDK) |
