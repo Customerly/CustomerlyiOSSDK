@@ -60,6 +60,56 @@ final class JSValueTests: XCTestCase {
         XCTAssertEqual(JSValue.literal(Data([0x00])), "null")
     }
 
+    func testInlineScriptLiteralEscapesMarkupAndRoundTrips() {
+        let input = "<!--<script> R&D </script>"
+        let literal = JSValue.inlineScriptLiteral(input)
+        XCTAssertNil(literal.rangeOfCharacter(from: CharacterSet(charactersIn: "<>&")))
+        XCTAssertEqual(decodeJSONString(literal), input)
+    }
+
+    func testInlineScriptLiteralEscapesNestedSettings() throws {
+        let settings = CustomerlySettings(
+            app_id: "app",
+            attributes: ["<key>": "a & b"],
+            company: Company(company_id: "1", name: "<!--<script>")
+        )
+        let literal = JSValue.inlineScriptLiteral(settings.dictionary)
+        XCTAssertNil(literal.rangeOfCharacter(from: CharacterSet(charactersIn: "<>&")))
+
+        let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(literal.utf8)) as? [String: Any])
+        XCTAssertEqual((parsed["company"] as? [String: Any])?["name"] as? String, "<!--<script>")
+        XCTAssertEqual(parsed["attributes"] as? [String: String], ["<key>": "a & b"])
+    }
+
+    func testSettingsDropOnlyTheValuesJSONCannotHold() throws {
+        let settings = CustomerlySettings(
+            app_id: "app",
+            user_id: "1",
+            attributes: ["since": Date(), "score": Double.nan, "plan": "pro", "empty": NSNull(), "tags": ["a", Date()] as [Any],
+                         "nested": ["url": URL(fileURLWithPath: "/"), "ok": true] as [String: Any]],
+            company: Company(company_id: "1", name: "Acme", additionalAttributes: ["created": Date(), "seats": 3]),
+            events: [Event(name: "signup", date: Date(timeIntervalSince1970: .infinity))]
+        ).dictionary
+
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(settings))
+        XCTAssertEqual(settings["user_id"] as? String, "1")
+        let attributes = try XCTUnwrap(settings["attributes"] as? [String: Any])
+        XCTAssertEqual(Set(attributes.keys), ["plan", "empty", "tags", "nested"])
+        XCTAssertEqual(attributes["tags"] as? [String], ["a"])
+        XCTAssertEqual(attributes["nested"] as? [String: Bool], ["ok": true])
+        XCTAssertEqual(Set(try XCTUnwrap(settings["company"] as? [String: Any]).keys), ["company_id", "name", "seats"])
+        XCTAssertEqual((settings["events"] as? [[String: Any]])?.first?["name"] as? String, "signup")
+    }
+
+    func testSupportedValues() {
+        for value in ["a", 1, 1.5, true, NSNull(), ["a"], ["k": 1]] as [Any] {
+            XCTAssertTrue(JSValue.isSupported(value), "\(value)")
+        }
+        for value in [Date(), Double.nan, Double.infinity, Data(), URL(fileURLWithPath: "/")] as [Any] {
+            XCTAssertFalse(JSValue.isSupported(value), "\(value)")
+        }
+    }
+
     // MARK: - Helpers
 
     private func decodeJSONString(_ literal: String) -> String? {
