@@ -40,6 +40,14 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertThrowsError(try UnreadMessage(from: ["timestamp": Int64(0)]))
     }
 
+    func testUnreadMessageTimestampOutsideInt64BecomesZero() {
+        XCTAssertEqual(UnreadMessage.timestamp(from: 1_700_000_000.9), 1_700_000_000)
+        XCTAssertEqual(UnreadMessage.timestamp(from: 1e300), 0)
+        XCTAssertEqual(UnreadMessage.timestamp(from: -1e300), 0)
+        XCTAssertEqual(UnreadMessage.timestamp(from: Double.nan), 0)
+        XCTAssertEqual(UnreadMessage.timestamp(from: nil), 0)
+    }
+
     func testMessengerLoadFailureDecodeAndRoundTrip() {
         let failure = MessengerLoadFailure(from: ["status": 401, "message": "Unauthorized"])
         XCTAssertEqual(failure.status, 401)

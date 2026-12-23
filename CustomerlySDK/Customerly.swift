@@ -42,6 +42,9 @@ public class Customerly: NSObject {
     // The keyboard's last known end frame, in screen coordinates. Kept so the overlap can be
     // recomputed when the container's geometry changes under a keyboard that hasn't moved.
     private var lastKeyboardFrameInScreen: CGRect?
+    // Set while the SDK loads its own page: any other main-frame navigation comes from the content.
+    var isLoadingMessengerPage = false
+    var openURL: (URL) -> Void = { UIApplication.shared.open($0, options: [:], completionHandler: nil) }
 
     private override init() {
         super.init()
@@ -273,7 +276,8 @@ public class Customerly: NSObject {
         </html>
         """
 
-        webView?.loadHTMLString(html, baseURL: URL(string: "https://customerly.io/"))
+        isLoadingMessengerPage = true
+        webView?.loadHTMLString(html, baseURL: MessengerPage.url)
     }
 
     private func saveCookies() {
@@ -872,6 +876,7 @@ extension Customerly: WKScriptMessageHandler {
         didReceive message: WKScriptMessage
     ) {
         guard message.name == "customerlyNative",
+              MessengerPage.isSender(of: message),
               let messageBody = message.body as? String else { return }
 
         do {
@@ -939,7 +944,7 @@ extension Customerly: WKScriptMessageHandler {
                     accountId: data["accountId"] as? Int64,
                     accountName: data["accountName"] as? String,
                     message: data["message"] as? String,
-                    timestamp: Int64((data["timestamp"] as? TimeInterval) ?? 0),
+                    timestamp: UnreadMessage.timestamp(from: data["timestamp"]),
                     userId: data["userId"] as? Int64,
                     conversationId: Int64(conversationId)
                 )
@@ -1045,19 +1050,25 @@ extension Customerly: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        let request = navigationAction.request
-        if let url = request.url {
-            if url.absoluteString == "https://customerly.io/" || request.mainDocumentURL?.absoluteString == "https://customerly.io/" {
-                decisionHandler(.allow)
-                return
-            }
-
-            UIApplication.shared.open(url, options: [:], completionHandler: nil)
-            decisionHandler(.cancel)
+        if let targetFrame = navigationAction.targetFrame, !targetFrame.isMainFrame {
+            decisionHandler(.allow)
             return
         }
 
-        decisionHandler(.allow)
+        let url = navigationAction.request.url
+
+        if isLoadingMessengerPage, url == MessengerPage.url {
+            isLoadingMessengerPage = false
+            decisionHandler(.allow)
+            return
+        }
+
+        if let url = url, navigationAction.navigationType == .linkActivated, MessengerPage.canOpenExternally(url) {
+            openURL(url)
+        } else {
+            Customerly.log("Blocked navigation to \(url?.absoluteString ?? "unknown URL")")
+        }
+        decisionHandler(.cancel)
     }
 }
 
