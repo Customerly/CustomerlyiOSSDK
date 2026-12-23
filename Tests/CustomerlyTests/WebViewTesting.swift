@@ -30,9 +30,12 @@ enum WebViewTesting {
 
     static func evaluate(_ script: String, in webView: WKWebView, timeout: TimeInterval = 20) async throws -> Any? {
         var result: Result<Any?, Error>?
-        webView.evaluateJavaScript(script) { value, error in
-            result = error.map { .failure($0) } ?? .success(value)
+        let start = {
+            webView.evaluateJavaScript(script) { value, error in
+                result = error.map { .failure($0) } ?? .success(value)
+            }
         }
+        start()
         try await waitUntil("the script's result", timeout: timeout) { result != nil }
         return try result?.get()
     }
